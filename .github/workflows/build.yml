@@ -135,6 +135,9 @@ jobs:
           python -m pip install -U pip setuptools wheel
           pip install -r requirements.txt
 
+      - name: Offline tests (full-backup module)
+        run: python -m unittest discover -s tests -v
+
       - name: Build Windows
         run: python compile.py
 

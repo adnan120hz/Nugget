@@ -2,6 +2,9 @@ from enum import Enum
 
 MIN_VERSION = "17.0"
 MAX_VERSION = "26.9"
+# Full-backup mode (experimental) is the only iOS 27 path; the legacy
+# BookRestore/synthetic restore guard above stays closed on iOS 27.
+FULL_BACKUP_MIN_VERSION = "27.0"
 
 class Device:
     def __init__(self, 
@@ -53,6 +56,10 @@ class Device:
 
     def partially_supported(self) -> bool:
         return self.has_exploit()
+    def supported_full_backup(self) -> bool:
+        # iOS 27+: delivery via a real full backup with injected
+        # FeatureFlags rows (see src/restore/full_backup.py).
+        return Version(self.version) >= Version(FULL_BACKUP_MIN_VERSION)
     def supported(self) -> bool:
         parsed_ver: Version = Version(self.version)
         # make sure it is above the minimum version and below max version

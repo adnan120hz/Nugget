@@ -43,6 +43,7 @@ from src.tweaks.basic_plist_locations import FileLocation
 
 from src.restore import reboot_device
 from src.restore.restore import restore_files, FileToRestore
+from src.restore import full_backup
 from src.restore.bookrestore import perform_bookrestore, create_server_folder, create_local_server, cleanup_server_folder, close_dl_connection, generate_bldbmanager, br_files
 from src.restore.bookrestore import BookRestoreFileTransferMethod, BookRestoreApplyMethod
 from src.restore.mbdb import _FileMode
@@ -258,6 +259,10 @@ class DeviceManager:
         else:
             return self.data_singleton.current_device.supported()
     
+    def get_current_device_supports_full_backup(self) -> bool:
+        if self.data_singleton.current_device == None:
+            return False
+        return self.data_singleton.current_device.supported_full_backup()
     def get_current_device_uses_bookrestore(self) -> bool:
         if self.data_singleton.current_device == None:
             return False
@@ -623,7 +628,56 @@ class DeviceManager:
             prog = f" ({progress:6.1f}% )"
         self.update_label(QCoreApplication.tr("Restoring to device...{0}{1}").format(prog, self.do_not_unplug))
     def apply_changes(self, update_label=lambda x: None, show_alert=lambda x: None):
-        asyncio.run(self._apply_changes(update_label, show_alert))
+        if self.get_current_device_supports_full_backup() and not self.get_current_device_supports_restore():
+            asyncio.run(self._apply_changes_full_backup(update_label, show_alert))
+        else:
+            asyncio.run(self._apply_changes(update_label, show_alert))
+    async def _apply_changes_full_backup(self, update_label=lambda x: None, show_alert=lambda x: None):
+        """iOS 27 mode: full backup -> copy -> inject FeatureFlags -> verify
+        -> restore the injected copy -> re-backup to verify. The legacy
+        BookRestore/synthetic path stays blocked on iOS 27."""
+        self.update_label = update_label
+        self.do_not_unplug = ""
+        try:
+            flag_plist: dict = {}
+            for tweak_name in tweaks:
+                tweak = tweaks[tweak_name]
+                if isinstance(tweak, FeatureFlagTweak) and tweak.enabled:
+                    flag_plist = tweak.apply_tweak(flag_plist)
+            if not flag_plist:
+                raise NuggetException(QCoreApplication.tr(
+                    "iOS 27 full-backup mode: enable at least one Feature Flag "
+                    "tweak (e.g. the Solarium / Liquid Glass flags) first."))
+            import tempfile
+            work_root = Path(tempfile.mkdtemp(prefix="nugget-ios27-"))
+            update_label(QCoreApplication.tr(
+                "iOS 27 full-backup mode. This restores a full backup copy; "
+                "data newer than the backup will be replaced."))
+            result = await full_backup.apply_full_backup(
+                udid=self.get_current_device_udid(),
+                work_root=work_root,
+                flag_plist=flag_plist,
+                update_label=update_label,
+                progress_callback=self.progress_callback,
+            )
+            if result["payload_landed"]:
+                final_alert = ApplyAlertMessage(
+                    txt=QCoreApplication.tr(
+                        "All done! FeatureFlags/Global.plist verified on device "
+                        "via re-backup. Remember to turn Find My back on!"),
+                    title=QCoreApplication.tr("Success!"),
+                    icon=QMessageBox.Information)
+            else:
+                final_alert = ApplyAlertMessage(
+                    txt=QCoreApplication.tr(
+                        "Restore finished, but Global.plist was not found in "
+                        "the verification backup. iOS may have filtered it. "
+                        f"Master backup kept at: {result['master_backup']}"),
+                    title=QCoreApplication.tr("Not verified"))
+            update_label(QCoreApplication.tr("Success!"))
+        except Exception as e:
+            final_alert = show_apply_error(e, update_label)
+        show_alert(final_alert)
     async def _apply_changes(self, update_label=lambda x: None, show_alert=lambda x: None):
         try:
             # set the tweaks and apply

@@ -364,6 +364,21 @@ class MainWindow(QtWidgets.QMainWindow):
             self.ui.enableLGLPMChk.setVisible(supports_lg and not is_lglpm)
             self.ui.disableLGLPMChk.setVisible(supports_lg and is_lglpm)
 
+            # iOS 27: only the full-backup Feature Flags mode is available;
+            # legacy exploit/BookRestore pages stay hidden.
+            if device_ver >= Version("27.0"):
+                self.ui.featureFlagsPageBtn.show()
+                self.ui.liquidGlassPageBtn.show()
+                self.ui.applyPageBtn.show()
+                for btn in (self.ui.gestaltPageBtn, self.ui.euEnablerPageBtn,
+                            self.ui.daemonsPageBtn, self.ui.posterboardPageBtn,
+                            self.ui.templatesPageBtn, self.ui.passcodePageBtn,
+                            self.ui.advancedPageBtn, self.ui.miscOptionsBtn,
+                            self.ui.statusBarPageBtn,
+                            self.ui.springboardOptionsPageBtn,
+                            self.ui.internalOptionsPageBtn):
+                    btn.hide()
+
             # bookrestore stuff
             has_sparserestore = self.device_manager.data_singleton.current_device.has_partial_sparserestore()
             self.ui.duyBtn.setVisible(not has_sparserestore)
